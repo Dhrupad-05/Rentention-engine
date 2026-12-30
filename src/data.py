@@ -1,6 +1,5 @@
 """Audit signed revenue in thousandths of a pound. Keep returns at posting time."""
 
-from pathlib import Path
 import numpy as np
 import pandas as pd
 
@@ -43,18 +42,100 @@ def clean(raw):
     audit.loc["input"] = [len(d), d.amount.sum()]
     d = d[np.isin(reason, ["sales", "credits"])].copy()
     d["id"] = d["Customer ID"].astype(int)
-    assert d.amount.sum() == audit.loc[["sales", "credits"], "sum"].sum()
+    assert (
+        d.amount.sum() == audit.reindex(["sales", "credits"], fill_value=0)["sum"].sum()
+    )
     return d.sort_values("InvoiceDate", kind="stable"), audit
 
 
-def purchases(h):
-    # No original invoice reference. Suppress potentially returned lines conservatively.
+def credit_ledger(d):
+    """Allocate credits to preceding identical products, newest first, up to remaining units."""
     keys = ["id", "StockCode", "Price"]
-    latest = (
-        h[h.credit].groupby(keys, sort=False).InvoiceDate.max().rename("last_credit")
+    candidates = d.loc[
+        pd.MultiIndex.from_frame(d[keys]).isin(
+            pd.MultiIndex.from_frame(d.loc[d.credit, keys])
+        )
+    ]
+    lots = {}
+    events = []
+    for idx, customer, sku, price, when, qty, credit in (
+        candidates[keys + ["InvoiceDate", "Quantity", "credit"]]
+        .sort_values(["InvoiceDate", "credit"], ascending=[True, False], kind="stable")
+        .itertuples(name=None)
+    ):
+        stack = lots.setdefault((customer, sku, price), [])
+        if not credit:
+            stack.append([idx, when, qty])
+            continue
+        left = -qty
+        while stack and left:
+            sale, date, available = stack[-1]
+            used = min(available, left)
+            events.append((idx, when, sale, date, used))
+            left -= used
+            stack[-1][2] -= used
+            if not stack[-1][2]:
+                stack.pop()
+        if left:
+            events.append((idx, when, None, pd.NaT, left))
+    return pd.DataFrame(
+        events, columns=["credit_id", "posted", "sale_id", "sold", "units"]
     )
-    sales = h[~h.credit].join(latest, on=keys)
-    return sales[sales.last_credit.isna() | (sales.InvoiceDate > sales.last_credit)]
+
+
+def purchases(h):
+    applied = credit_ledger(h).groupby("sale_id").units.sum()
+    sales = h.loc[~h.credit].copy()
+    sales["Quantity"] -= applied.reindex(sales.index, fill_value=0).astype("int64")
+    sales["amount"] = sales.Quantity * (sales.Price * 1000).round().astype("int64")
+    return sales[sales.Quantity > 0]
+
+
+def audit_returns(d):
+    """Retrospective diagnostics only. Never join later credits into historical snapshots."""
+    ledger = credit_ledger(d)
+    ledger.to_csv("data/processed/credit_ledger.csv", index=False)
+    matched = ledger.dropna(subset=["sale_id"])
+    lag = (matched.posted - matched.sold).dt.total_seconds() / 86400
+    assert ledger.units.sum() == -d.loc[d.credit, "Quantity"].sum()
+    stats = pd.Series(
+        {
+            "credits": int(d.credit.sum()),
+            "returned_units": ledger.units.sum(),
+            "unallocated_units": ledger.loc[ledger.sale_id.isna(), "units"].sum(),
+            "unallocated_lines_including_partial": ledger.loc[
+                ledger.sale_id.isna(), "credit_id"
+            ].nunique(),
+            "median_days_per_match": lag.median(),
+            "p95_days_per_match": lag.quantile(0.95),
+            "partial_sale_lines": (
+                matched.groupby("sale_id").units.sum()
+                < d.Quantity.reindex(matched.sale_id.unique()).sort_index()
+            ).sum(),
+        }
+    )
+    stats.to_csv("artifacts/returns.csv", header=["value"])
+    d.groupby(d.InvoiceDate.dt.to_period("M")).amount.agg(["size", "sum"]).to_csv(
+        "artifacts/monthly.csv"
+    )
+    rows = []
+    for t in DATES:
+        for delay in [14, 30, 45, 60]:
+            late = matched[
+                (matched.sold >= t - 180 * DAY)
+                & (matched.sold < t - delay * DAY)
+                & (matched.posted >= t)
+            ]
+            rows.append([t.date(), delay, late.sale_id.nunique(), late.units.sum()])
+    pd.DataFrame(
+        rows,
+        columns=[
+            "cutoff",
+            "buffer_days",
+            "later_credited_lines",
+            "later_credited_units",
+        ],
+    ).to_csv("artifacts/late_credits.csv", index=False)
 
 
 def snapshot(d, t):
@@ -73,7 +154,7 @@ def snapshot(d, t):
     )
     x["days"] = (t - x.pop("last")).dt.days
     x["sales_gbp"] = sales.groupby("id").amount.sum() / 1000
-    x["credits"] = old.groupby("id").credit.sum()
+    x["credits"] = old.groupby("id").credit.sum().reindex(x.index, fill_value=0)
     x["q4"] = int(t.month >= 10)
     # Scenario conversion of 1 GBP to 1.50 USD. Spend is for policy evaluation only.
     recent = h[h.InvoiceDate >= t - 90 * DAY]
