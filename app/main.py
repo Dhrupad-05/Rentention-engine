@@ -11,8 +11,9 @@ st.set_page_config(page_title="Retention planner", layout="wide")
 
 
 @st.cache_data
-def load():
+def load(modified_ns: int):
     return pd.read_parquet(ROOT / "artifacts/scores.parquet")
 
 
-dashboard(load())
+scores_path = ROOT / "artifacts/scores.parquet"
+dashboard(load(scores_path.stat().st_mtime_ns))

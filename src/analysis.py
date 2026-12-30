@@ -5,7 +5,8 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from src.pipeline import FEATURES, metrics, check_windows
 from src.diagnostics import calibration_bins, drift_report
-from src.policies import compare, benchmarks
+from src.policies import compare
+from src.benchmarks import benchmarks
 
 
 def ece(y, p):
