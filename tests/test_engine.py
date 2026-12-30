@@ -183,7 +183,7 @@ def test_postage_is_cash_but_never_a_product_or_return_visit():
 
 
 def test_forecast_blind_to_outcomes_and_cap_ties():
-    from src.policies import benchmarks
+    from src.benchmarks import benchmarks
 
     x = pd.DataFrame(
         dict(
@@ -214,7 +214,7 @@ def test_intervals_follow_scenario():
 
 def test_backtest_artifacts_and_readme():
     from src.pipeline import metrics
-    from src.policies import benchmarks
+    from src.benchmarks import benchmarks
     from pathlib import Path
     import numpy as np
 

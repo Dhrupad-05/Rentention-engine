@@ -11,7 +11,8 @@ from app.frontend.views import (
     explain_customer,
 )
 from app.backend.results import reliability
-from src.policies import compare, benchmarks
+from src.policies import compare
+from src.benchmarks import benchmarks
 
 
 def dashboard(scores):
