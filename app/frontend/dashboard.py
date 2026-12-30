@@ -79,3 +79,62 @@ def dashboard(scores):
         st.caption(
             "Closer to the dashed line means better calibration. Each point groups a 10% probability band."
         )
+    with st.expander("When does the campaign break even?"):
+        st.caption(
+            "Fixed contact list at the current settings. Cells show simulated profit in dollars. Blue is profitable."
+        )
+        policy = st.radio("Contact list", r.Policy.tolist(), index=2, horizontal=True)
+        contacts = d[d[policy]]
+        exposure = (contacts.churn * contacts.spend).sum()
+        paid = cost * len(contacts)
+        cells = pd.DataFrame(
+            [
+                (s, m, exposure * s * m / 10000 - paid)
+                for s in range(0, 61, 5)
+                for m in range(0, 81, 10)
+            ],
+            columns=["Save rate (%)", "Margin (%)", "Profit"],
+        )
+        heat = (
+            alt.Chart(cells)
+            .mark_rect()
+            .encode(
+                x="Save rate (%):O",
+                y=alt.Y("Margin (%):O", sort="descending"),
+                color=alt.Color(
+                    "Profit:Q", scale=alt.Scale(scheme="redblue", domainMid=0)
+                ),
+                tooltip=[
+                    "Save rate (%):O",
+                    "Margin (%):O",
+                    alt.Tooltip("Profit:Q", format="$,.2f"),
+                ],
+            )
+        )
+        st.altair_chart(heat, use_container_width=True)
+        if exposure * margin:
+            st.write(
+                f"Break-even save rate at {margin}% margin is {paid/(exposure*margin/100):.1%}."
+            )
+        else:
+            st.write("No recoverable margin on this list.")
+    with st.expander("Model results and uncertainty"):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[2] / "artifacts"
+        for filename, label in [
+            ("performance", "Out-of-time scores · AP summarizes PR-AUC"),
+            ("intervals", "95% profit intervals · default assumptions only"),
+            ("segments", "Customer slices · wholesale proxy uses historical p99 units"),
+            (
+                "calibration",
+                "Platt experiment · ECE before and after on a separate frozen model",
+            ),
+        ]:
+            table = pd.read_csv(root / (filename + ".csv"))
+            st.write(label)
+            st.dataframe(
+                table[table.window == window].drop(columns="window"),
+                hide_index=True,
+                use_container_width=True,
+            )

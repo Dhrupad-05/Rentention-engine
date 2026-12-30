@@ -52,3 +52,32 @@ def test_policy():
     assert picked.iloc[0, -3:].all() and r.Profit.eq(-15).all()
     assert compare(d, 100, save=0)[1].iloc[-1].Contacts == 0
     assert compare(d, 0)[1].ROI.isna().all()
+
+
+def test_predictions_ignore_future():
+    from src.pipeline import fit
+
+    t = DATES[-1]
+    d, _ = clean(pd.concat([sample()], keys=[0]))
+    inputs = snapshot(d, t)
+    train = pd.concat([inputs, inputs], ignore_index=True).assign(
+        window="2010-06-01", churn=[0, 1], orders=[1, 4]
+    )
+    changed = d.copy()
+    changed.loc[changed.InvoiceDate >= t, "amount"] = 999999
+    pd.testing.assert_frame_equal(fit(train, inputs), fit(train, snapshot(changed, t)))
+
+
+def test_artifacts():
+    from src.analysis import ece
+
+    assert ece([1, 0], [1.0, 0.0]) == 0
+    scores = pd.read_parquet("artifacts/scores.parquet")
+    assert not scores.duplicated(["window", "id"]).any()
+    expected = pd.read_csv("artifacts/intervals.csv")
+    for w, x in scores.groupby("window"):
+        import numpy as np
+
+        np.testing.assert_allclose(
+            compare(x)[1].Profit, expected[expected.window == w].Profit, atol=1e-5
+        )
