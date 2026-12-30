@@ -1,0 +1,15 @@
+*.md
+!/README.md
+!/reports.md
+data/
+private/
+*.xlsx
+*.pkl
+*.joblib
+*.pdf
+.env*
+.venv/
+__pycache__/
+.ipynb_checkpoints/
+*.pyc
+.streamlit/secrets.toml
