@@ -29,8 +29,15 @@ def dashboard(scores):
     for key, value in defaults.items():
         st.session_state.setdefault(key, value)
     page = st.sidebar.radio(
-        "View", ["Retention planner", "Model performance"], label_visibility="collapsed"
+        "View",
+        ["Retention planner", "Model performance", "Data quality audit"],
+        label_visibility="collapsed",
     )
+    if page == "Data quality audit":
+        from app.frontend.audit import audit_view
+
+        audit_view(scores)
+        return
     if page == "Model performance":
         model_view(scores)
         return
