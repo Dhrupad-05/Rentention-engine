@@ -32,6 +32,8 @@ def drift(reference, current):
 
 
 def drift_report(history, features):
+    # Calendar membership is deterministic within each cohort.
+    features = [f for f in features if f != "q4"]
     rows = []
     for w, x in history.groupby("window"):
         if w in sorted(history.window.unique())[:2]:

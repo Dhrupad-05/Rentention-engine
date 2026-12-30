@@ -5,7 +5,16 @@ import json
 from pathlib import Path
 import numpy as np
 import pandas as pd
-from src.data import clean, credit_ledger, snapshot, DATES, DAY
+from src.data import (
+    clean,
+    credit_ledger,
+    snapshot,
+    DATES,
+    DAY,
+    merchandise,
+    purchases,
+    NON_PRODUCT,
+)
 
 ROOT = Path("artifacts")
 
@@ -17,7 +26,12 @@ def generate(workbook):
     pd.testing.assert_frame_equal(audit, pd.read_csv(ROOT / "audit.csv", index_col=0))
     scores = pd.read_parquet(ROOT / "scores.parquet")
     history = pd.read_csv("data/processed/snapshots.csv")
+    adjustments = d[d.StockCode.isin(NON_PRODUCT)]
+    adjustments.groupby("StockCode").amount.agg(["size", "sum"]).to_csv(
+        ROOT / "non_product.csv"
+    )
     counts = {}
+    exclusions = {}
     for t in DATES:
         w = str(t.date())
         # Rebuild with every transaction at or after prediction physically absent.
@@ -34,6 +48,8 @@ def generate(workbook):
                 before, actual, check_dtype=False, rtol=0, atol=1e-8
             )
         counts[w] = len(before)
+        h = merchandise(d[(d.InvoiceDate >= t - 180 * DAY) & (d.InvoiceDate < t)])
+        exclusions[w] = int(purchases(h).id.nunique() - len(before))
     ledger = credit_ledger(d)
     lag = (ledger.posted - ledger.sold) / DAY
     bins = [0, 7, 14, 30, 60, 90, 180, np.inf]
@@ -50,9 +66,14 @@ def generate(workbook):
         "missing": int(d.id.isna().sum()),
         "duplicates": int(history.duplicated(["window", "id"]).sum()),
         "replayed": counts,
+        "recent_only": exclusions,
+        "non_product_lines": len(adjustments),
+        "non_product_gbp": adjustments.amount.sum() / 1000,
         "files": {
             name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-            for name in ["audit.csv", "scores.parquet"]
+            for name in sorted(
+                [p.name for p in ROOT.glob("*.csv")] + ["scores.parquet"]
+            )
         },
     }
     if stats["returned"] != -d.loc[d.credit, "Quantity"].sum():

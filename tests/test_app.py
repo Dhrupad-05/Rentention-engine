@@ -42,4 +42,21 @@ def test_views_and_theme_preserve_planner():
     app.sidebar.radio[0].set_value("Retention planner").run()
     assert not app.exception and app.selectbox[0].value == selected
     assert app.slider[0].value == 12
-    assert len(app.expander) == 3 and not app.warning
+    assert {
+        "How reliable are the scores?",
+        "When does the campaign break even?",
+        "Model results and uncertainty",
+        "Why this churn score?",
+        "How do simpler rules compare?",
+    } <= {e.label for e in app.expander} and not app.warning
+
+
+def test_customer_explanation_and_benchmarks_follow_inputs():
+    app = AppTest.from_file("app/main.py", default_timeout=60).run()
+    app.selectbox[0].select_index(2).run()
+    customer = app.selectbox[0].value
+    assert any(f"Customer {customer} · Last purchase" in c.value for c in app.caption)
+    app.slider[0].set_value(0).run()
+    assert app.metric[2].value == "$0.00"
+    assert any("Highest spend · Simulated net $0.00" in m.value for m in app.markdown)
+    assert not app.exception

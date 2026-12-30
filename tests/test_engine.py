@@ -153,3 +153,83 @@ def test_calibration_bins():
     stats = pd.read_csv("artifacts/calibration.csv").set_index("window")
     for w, g in x.groupby("window"):
         assert abs(stats.loc[w, "deployed_ECE"] - ece(g.churn, g.risk)) < 1e-6
+
+
+def test_recent_purchase_resets_days_but_not_eligibility():
+    t = DATES[-1]
+    raw = sample()
+    raw.loc[2, "InvoiceDate"] = t - 2 * DAY
+    d, _ = clean(pd.concat([raw], keys=[0]))
+    x = snapshot(d, t)
+    assert x.days.item() == 2 and x.orders.item() == 1 and x.spend.item() == 45
+    assert snapshot(d[d.Invoice == "2"], t).empty
+    d.loc[d.Invoice == "C1", "InvoiceDate"] = t - DAY
+    d.loc[d.Invoice == "C1", "Quantity"] = -1
+    assert snapshot(d, t).days.item() == 40
+
+
+def test_postage_is_cash_but_never_a_product_or_return_visit():
+    t = DATES[-1]
+    raw = sample()
+    raw.loc[2, ["StockCode", "InvoiceDate"]] = ["POST", t - DAY]
+    d, audit = clean(pd.concat([raw], keys=[0]))
+    assert audit.loc["sales", "size"] == 2
+    x = snapshot(d, t)
+    assert x.days.item() == 40 and x.spend.item() == 30
+    d.loc[d.Invoice == "2", "InvoiceDate"] = t + 89 * DAY
+    assert labeled(d, t).churn.item() == 1
+    d.loc[d.Invoice == "2", "StockCode"] = "Y"
+    assert labeled(d, t).churn.item() == 0
+
+
+def test_forecast_blind_to_outcomes_and_cap_ties():
+    from src.policies import benchmarks
+
+    x = pd.DataFrame(
+        dict(
+            id=[2, 1],
+            days=[60, 60],
+            risk=[0.5, 0.5],
+            baseline=[0.3, 0.3],
+            spend=[1000, 1000],
+            churn=[0, 1],
+        )
+    )
+    d, _ = compare(x, 50)
+    assert d.loc[1, "C · Value"] and not d.loc[2, "C · Value"]
+    a = benchmarks(x, 50)
+    b = benchmarks(x.assign(churn=0), 50)
+    assert a["C forecast"] == b["C forecast"] == 22.5
+    assert a["C simulated"] == 60 and b["C simulated"] == -15
+    assert a["C without top five"] == 0 and b["C without top five"] == -15
+
+
+def test_intervals_follow_scenario():
+    from src.analysis import intervals
+
+    x = pd.DataFrame(dict(id=[1], days=[40], risk=[0.9], spend=[1000], churn=[1]))
+    stats = intervals(x, draws=10, budget=100, cost=10, margin=50, save=20)
+    assert (stats[["Profit", "lower", "upper"]] == 90).all().all()
+
+
+def test_backtest_artifacts_and_readme():
+    from src.pipeline import metrics
+    from src.policies import benchmarks
+    from pathlib import Path
+    import numpy as np
+
+    scores = pd.read_parquet("artifacts/scores.parquet")
+    perf = pd.read_csv("artifacts/performance.csv")
+    rules = pd.read_csv("artifacts/benchmarks.csv").set_index("window")
+    assert "q4" not in pd.read_csv("artifacts/drift.csv").feature.values
+    readme = Path("README.md").read_text(encoding="utf8")
+    for w, g in scores.groupby("window"):
+        for m in ["baseline", "risk"]:
+            row = perf[(perf.Model == m) & (perf.window == w)].iloc[0]
+            np.testing.assert_allclose(
+                metrics(g.churn, g[m]), [row.AP, row["ROC AUC"], row.Brier], atol=1e-6
+            )
+        for k, v in benchmarks(g).items():
+            assert abs(rules.loc[w, k] - v) < 1e-5
+        assert f"| {w} | {len(g):,} |" in readme
+        assert f"${rules.loc[w,'C simulated']:,.0f}" in readme

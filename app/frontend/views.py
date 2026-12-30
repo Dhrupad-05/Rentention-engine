@@ -48,7 +48,7 @@ def money(n):
     return f"-${abs(n):,.2f}" if n < 0 else f"${n:,.2f}"
 
 
-def comparison(r):
+def comparison(r, d):
     peak = max(1e-9, r.Profit.abs().max())
     bars = []
     rows = []
@@ -65,6 +65,7 @@ def comparison(r):
                 p.Policy,
                 f"{p.Contacts:,}",
                 money(p.Cost),
+                money(d.loc[d[p.Policy], "value"].sum()),
                 f'<b class="{color}">{money(p.Profit)}</b>',
                 f'<b class="{color}">{roi}</b>',
             ]
@@ -75,7 +76,17 @@ def comparison(r):
         + "</div>",
         unsafe_allow_html=True,
     )
-    table(r.columns, rows)
+    table(
+        [
+            "Policy",
+            "Contacts",
+            "Cost",
+            "Forecast net",
+            "Simulated net",
+            "Simulated ROI",
+        ],
+        rows,
+    )
 
 
 def draw(chart):
@@ -151,7 +162,7 @@ def model_view(scores):
         platt = st.checkbox("Platt calibration (experiment)", key="platt")
         base = st.checkbox("Recency baseline", key="baseline")
         st.caption(
-            "180-day history · 30-day settlement buffer · 90-day forecast. Later credits cannot change earlier scores."
+            "180-day history · Eligibility requires an order older than 30 days. Recency includes recent orders. Forecast horizon is 90 days. Later credits cannot change earlier scores."
         )
         st.caption(
             "Credit matching is approximate. The workbook lacks original invoice references."
@@ -285,9 +296,46 @@ def model_view(scores):
                 "Credit frequency",
                 "Units purchased",
                 "Distinct countries",
-                "Q4 indicator",
+                "Q4 at cutoff",
             ]
         )
         + "</div>",
         unsafe_allow_html=True,
     )
+
+
+def explain_customer(row):
+    labels = {
+        "days": "Days since purchase",
+        "orders": "Orders",
+        "sales_gbp": "Sales",
+        "credits": "Credits",
+        "units": "Units",
+        "countries": "Countries",
+        "q4": "Q4 at cutoff",
+    }
+    contributions = pd.DataFrame(
+        [(label, float(row["shap_" + key])) for key, label in labels.items()],
+        columns=["Feature", "Contribution"],
+    )
+    with st.expander("Why this churn score?"):
+        st.caption(
+            f"Customer {int(row.name)} · Last purchase {int(row.days)} days ago · Training baseline {row.base_log_odds:+.3f} log-odds"
+        )
+        draw(
+            alt.Chart(contributions)
+            .mark_bar()
+            .encode(
+                y=alt.Y("Feature:N", sort="-x", title=None),
+                x=alt.X("Contribution:Q", title="SHAP contribution to churn log-odds"),
+                color=alt.condition(
+                    alt.datum.Contribution > 0,
+                    alt.value("#d07050"),
+                    alt.value("#148d81"),
+                ),
+                tooltip=["Feature", alt.Tooltip("Contribution:Q", format="+.4f")],
+            )
+        )
+        st.caption(
+            "Positive values raise predicted risk. Negative values lower it. Add all seven to the baseline and apply the logistic function to recover the probability. Related features can share credit. These contributions cannot tell us whether an offer will work."
+        )

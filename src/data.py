@@ -7,6 +7,26 @@ DATES = pd.date_range("2010-06-01", periods=6, freq="3MS")
 DAY = pd.Timedelta(days=1)
 
 
+# Preserve these cash flows in the ledger. "M" is ambiguous, so disclose its impact.
+NON_PRODUCT = {
+    "ADJUST",
+    "ADJUST2",
+    "BANK CHARGES",
+    "C2",
+    "CRUK",
+    "D",
+    "DOT",
+    "M",
+    "POST",
+    "TEST001",
+    "TEST002",
+}
+
+
+def merchandise(d):
+    return d.loc[~d.StockCode.isin(NON_PRODUCT)]
+
+
 def clean(raw):
     d = raw.reset_index(drop=True).copy()
     cols = list(d)
@@ -120,7 +140,7 @@ def audit_returns(d):
     )
     rows = []
     for t in DATES:
-        for delay in [14, 30, 45, 60]:
+        for delay in [0, 14, 30, 45, 60]:
             late = matched[
                 (matched.sold >= t - 180 * DAY)
                 & (matched.sold < t - delay * DAY)
@@ -139,20 +159,21 @@ def audit_returns(d):
 
 
 def snapshot(d, t):
-    # Use posted cash flows. Restrict model features to orders aged at least 30 days.
+    # Require a settled order, but allow a new purchase to reset recency.
     h = d[(d.InvoiceDate >= t - 180 * DAY) & (d.InvoiceDate < t)]
+    h = merchandise(h)
     old = h[h.InvoiceDate < t - 30 * DAY]
-    sales = purchases(h)
-    sales = sales[sales.InvoiceDate < t - 30 * DAY]
+    known = purchases(h)
+    sales = known[known.InvoiceDate < t - 30 * DAY]
     g = sales.groupby("id")
     x = g.agg(
-        last=("InvoiceDate", "max"),
         orders=("Invoice", "nunique"),
         country=("Country", "last"),
         countries=("Country", "nunique"),
         units=("Quantity", "sum"),
     )
-    x["days"] = (t - x.pop("last")).dt.days
+    latest = known.groupby("id").InvoiceDate.max()
+    x["days"] = (t - latest.reindex(x.index)).dt.days
     x["sales_gbp"] = sales.groupby("id").amount.sum() / 1000
     x["credits"] = old.groupby("id").credit.sum().reindex(x.index, fill_value=0)
     x["q4"] = int(t.month >= 10)
@@ -168,6 +189,8 @@ def snapshot(d, t):
 
 def labeled(d, t):
     x = snapshot(d, t)
-    future = purchases(d[(d.InvoiceDate >= t) & (d.InvoiceDate < t + 90 * DAY)])
+    future = purchases(
+        merchandise(d[(d.InvoiceDate >= t) & (d.InvoiceDate < t + 90 * DAY)])
+    )
     x["churn"] = (~x.id.isin(future.id)).astype(int)
     return x

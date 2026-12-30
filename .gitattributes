@@ -1,0 +1,2 @@
+artifacts/*.csv text eol=lf
+artifacts/*.parquet binary
