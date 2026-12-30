@@ -5,7 +5,7 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from src.pipeline import FEATURES, metrics, check_windows
 from src.diagnostics import calibration_bins, drift_report
-from src.policies import compare
+from src.policies import compare, benchmarks
 
 
 def ece(y, p):
@@ -18,11 +18,11 @@ def logit(p):
     return np.log(p / (1 - p)).reshape(-1, 1)
 
 
-def intervals(x, draws=1000):
-    d, r = compare(x)
+def intervals(x, draws=1000, *, budget=10, cost=15, margin=30, save=25):
+    d, r = compare(x, budget, cost, margin, save)
     contributions = (
         d[r.Policy.tolist()].to_numpy()
-        * (d.churn * d.spend * 0.075 - 15).to_numpy()[:, None]
+        * (d.churn * d.spend * (margin / 100) * (save / 100) - cost).to_numpy()[:, None]
     )
     rng = np.random.default_rng(42)
     sims = []
@@ -44,7 +44,9 @@ def analyze():
     ci = []
     calibration = []
     perf = []
+    rules = []
     for w, x in scores.groupby("window"):
+        rules.append({"window": w, **benchmarks(x)})
         prior = history[history.window < w]
         v = prior.window.max()
         check_windows([v], pd.Timestamp(w))
@@ -127,6 +129,7 @@ def analyze():
             ),
         ),
         ("intervals", pd.concat(ci)),
+        ("benchmarks", pd.DataFrame(rules)),
         ("reliability", pd.concat(bins)),
     ]:
         table.to_csv(f"artifacts/{name}.csv", index=False, float_format="%.6f")

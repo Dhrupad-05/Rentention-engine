@@ -16,15 +16,37 @@
   "missing": 0,
   "duplicates": 0,
   "replayed": {
-    "2010-06-01": 2405,
-    "2010-09-01": 2622,
-    "2010-12-01": 2982,
-    "2011-03-01": 3155,
-    "2011-06-01": 2372,
-    "2011-09-01": 2562
+    "2010-06-01": 2389,
+    "2010-09-01": 2614,
+    "2010-12-01": 2969,
+    "2011-03-01": 3146,
+    "2011-06-01": 2371,
+    "2011-09-01": 2560
   },
+  "recent_only": {
+    "2010-06-01": 257,
+    "2010-09-01": 203,
+    "2010-12-01": 487,
+    "2011-03-01": 184,
+    "2011-06-01": 283,
+    "2011-09-01": 204
+  },
+  "non_product_lines": 3643,
+  "non_product_gbp": -68225.709,
   "files": {
     "audit.csv": "db9b4b8c0d9530c756e7e2a0283efc693928bfc67c2fb013324f3f9e205385ce",
-    "scores.parquet": "d5fb1921214712291a3965141a0cc232fc331607411b8d03e83a4f639943f8d0"
+    "benchmarks.csv": "a9cc3c96b0e5a3478f33471ad3f3c440a259bc090d2d344a4f7358a903aee431",
+    "calibration.csv": "b5685d7dbb39a06538c3e8bef3b179cf43616c895139ab6749d3659ace8ec8a5",
+    "drift.csv": "9015643fc5ff16afa442c5fede3cf1b8fc140e3420462d2274ed5f4654ec0e8e",
+    "intervals.csv": "ac4002a85acb74884d67e1528ebe87c9e7674e5e61b859891376ee608fc83c81",
+    "late_credits.csv": "fed20d3ab54adcd19522956784b2f8a10b6b1cb464d1e38bba0c1ef9163da53e",
+    "monthly.csv": "9a049f4faf258e3b8feafa46b448b5387154bd0669ce591ec05132089b1419f9",
+    "non_product.csv": "b2cd513ce8cf5171f1b490bd8f31e7988059881d96f881c6f9996f0f5e7e7389",
+    "performance.csv": "c8b0ae4d271efc58a78d0f1906bd07569e8e8fca73b93a59f35a1904334c2edd",
+    "reliability.csv": "d1e3c311bd36adaedb51d4e6cbfe18e372df458b3bb72ec72e936cc45b9cf01b",
+    "returns.csv": "0ad9125552e968ce163439d79c247e70aee45e3947f85fb28196fb7b36dfd329",
+    "scores.parquet": "93c971508aafc1e7d04488b8778dc504907eeb223261943d2ed9999c790c90fc",
+    "segments.csv": "58e500da959fdc3f803fd9cfbd8b430ca048328f8298d3bece09e92fdf4a5f88",
+    "shap_global.csv": "55d80afdb37e14b804a81276c6196b64a0e78157ecb2f46535a5767b4deb9b11"
   }
 }

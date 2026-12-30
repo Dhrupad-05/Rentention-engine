@@ -40,10 +40,10 @@ def reconcile(raw):
 
 
 def fresh(stats):
-    return all(
-        hashlib.sha256((ROOT / name).read_bytes()).hexdigest() == stats["files"][name]
-        for name in ("audit.csv", "scores.parquet")
-    )
+    files = list(ROOT.glob("*.csv")) + [ROOT / "scores.parquet"]
+    return all(path.is_file() for path in files) and stats.get("files") == {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files
+    }
 
 
 def audit_view(scores):
@@ -176,6 +176,20 @@ def audit_view(scores):
         st.caption(
             "The offline replay rebuilds features from pre-cutoff transactions only. It compares all six saved snapshots and the four scored cohorts. It does not test model fitting."
         )
+        st.subheader("From ledger to model")
+        st.write(
+            f'{stats["non_product_lines"]:,} lines (£{stats["non_product_gbp"]:,.3f} net) remain in the ledger only. They include postage, manual adjustments, charges, discounts and test items.'
+        )
+        st.caption(
+            "Eligibility requires a surviving merchandise order older than 30 days. More recent orders still reset recency. Counts below exclude customers with no surviving purchase."
+        )
+        table(
+            ["Cutoff", "Eligible", "Recent purchases only · excluded"],
+            [
+                [w, f"{n:,}", f'{stats["recent_only"][w]:,}']
+                for w, n in stats["replayed"].items()
+            ],
+        )
         returns_view(stats)
     st.subheader("Domain rules")
     latest = scores[scores.window == scores.window.max()]
@@ -197,7 +211,7 @@ def audit_view(scores):
             f"{raw.at['credits','size']:,} credit lines retained across the workbook. Partial returns reduce units.",
             f"{int(wholesale.N)} buyers met the prior 99th percentile for units. They remain in the cohort.",
             f"{(latest.countries>1).sum()} buyers purchased in multiple countries. Each ID is counted once per cutoff.",
-            "The model includes a quarter-four flag. December is evaluated separately in the chronological backtest.",
+            "Only the December cutoff falls in Q4. One cutoff cannot establish a recurring seasonal effect.",
         ],
     ):
         with col.container(border=True):

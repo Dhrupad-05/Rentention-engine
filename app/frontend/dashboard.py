@@ -1,9 +1,17 @@
 import altair as alt
 import pandas as pd
 import streamlit as st
-from app.frontend.views import header, comparison, money, curves, draw, model_view
+from app.frontend.views import (
+    header,
+    comparison,
+    money,
+    curves,
+    draw,
+    model_view,
+    explain_customer,
+)
 from app.backend.results import reliability
-from src.policies import compare
+from src.policies import compare, benchmarks
 
 
 def dashboard(scores):
@@ -60,7 +68,7 @@ def dashboard(scores):
     )
     x = scores[scores.window == window]
     d, r = compare(x, budget, cost, margin, save)
-    best = r.loc[r.Profit.idxmax()]
+    rules = benchmarks(x, budget, cost, margin, save)
     a, b, c = st.columns(3)
     a = a.container(key="kpi-count")
     b = b.container(key="kpi-churn")
@@ -69,16 +77,32 @@ def dashboard(scores):
     a.caption(f"Cap · {len(x)*budget//100:,} customers")
     b.caption("90-day window")
     with c.container(key="profit"):
-        st.metric("Best simulated profit", f"${max(0,best.Profit):,.0f}")
-        roi = "ROI undefined" if pd.isna(best.ROI) else f"{best.ROI:.1%} ROI"
-        st.caption(
-            f"{best.Policy} · {roi}" if best.Profit > 0 else "No contact recommended"
-        )
+        st.metric("Policy C · Forecast net", money(rules["C forecast"]))
+        st.caption(f'Simulated net · {money(rules["C simulated"])}')
     st.subheader("Campaign comparison")
     st.caption(
-        "Target no one if all policies lose money. ROI is undefined when cost is zero."
+        "Forecast uses estimated risk. Simulation uses observed churn after the list is fixed. ROI is undefined at zero cost."
     )
-    comparison(r)
+    comparison(r, d)
+    if not d["C · Value"].any():
+        st.info("Policy C recommends no contacts at these settings.")
+    with st.expander("How do simpler rules compare?"):
+        st.write(
+            f'Zero spend in the past 90 days · A {rules["A zero spend"]:,} of {rules["Cap"]:,} · B {rules["B zero spend"]:,} of {rules["Cap"]:,}'
+        )
+        st.caption(
+            "Both rules fill the cap even when the spend proxy gives no recoverable margin. This can undervalue dormant customers."
+        )
+        st.write(f'Highest spend · Simulated net {money(rules["Spend only"])}')
+        st.write(
+            f'Policy C using recency probabilities · Simulated net {money(rules["Recency EV"])}'
+        )
+        st.write(
+            f'Policy C without its five largest positive contributions · {money(rules["C without top five"])}'
+        )
+        st.caption(
+            "This hindsight stress test removes up to five positive net contributions without replacing contacts. No outcomes enter the ranking."
+        )
     st.subheader("Customer decision")
     with st.container(key="profile"):
         if st.session_state.get("customer_id") not in d.index:
@@ -105,7 +129,8 @@ def dashboard(scores):
         c.metric("Previous 90-day spend", money(row.spend))
         c.caption("USD · $1.50 / £1")
         e.metric("Customer country", row.country)
-        e.caption("Repeat buyer" if row.orders > 1 else "Single buyer")
+        e.caption(f"{int(row.orders)} orders older than 30 days")
+        explain_customer(row)
     with st.expander("How reliable are the scores?"):
         curves(reliability(x))
         st.caption(
@@ -125,19 +150,24 @@ def dashboard(scores):
         cells = pd.DataFrame(
             [
                 (s, m, exposure * s * m / 10000 - paid)
-                for s in range(0, 61, 5)
-                for m in range(0, 81, 10)
+                for s in sorted(set(range(0, 101, 10)) | {save})
+                for m in sorted(set(range(0, 101, 10)) | {margin})
             ],
             columns=["Save rate (%)", "Margin (%)", "Profit"],
         )
+        extent = max(1, float(cells.Profit.abs().max()))
         heat = (
             alt.Chart(cells)
             .mark_rect()
             .encode(
-                x="Save rate (%):O",
+                x=alt.X(
+                    "Save rate (%):O", sort="ascending", axis=alt.Axis(labelAngle=0)
+                ),
                 y=alt.Y("Margin (%):O", sort="descending"),
                 color=alt.Color(
-                    "Profit:Q", scale=alt.Scale(scheme="redblue", domainMid=0)
+                    "Profit:Q",
+                    title="Net USD",
+                    scale=alt.Scale(scheme="redblue", domain=[-extent, extent]),
                 ),
                 tooltip=[
                     "Save rate (%):O",
@@ -146,7 +176,18 @@ def dashboard(scores):
                 ],
             )
         )
-        draw(heat)
+        labels = heat.mark_text(fontSize=10).encode(
+            text=alt.Text("Profit:Q", format=".2s"),
+            color=alt.condition(
+                alt.expr.abs(alt.datum.Profit) > extent * 0.55,
+                alt.value("white"),
+                alt.value("#15221d"),
+            ),
+        )
+        draw(heat + labels)
+        st.caption(
+            "k = thousand USD. Hover for exact figures. A required rate above 100% is infeasible."
+        )
         if exposure * margin:
             st.write(
                 f"Break-even save rate at {margin}% margin is {paid/(exposure*margin/100):.1%}."
@@ -169,7 +210,22 @@ def dashboard(scores):
             table = pd.read_csv(root / (filename + ".csv"))
             st.write(label)
             st.dataframe(
-                table[table.window == window].drop(columns="window"),
+                table[table.window == window]
+                .drop(columns="window")
+                .rename(
+                    columns={
+                        "N": "Customers",
+                        "AP": "Average precision",
+                        "Before": "Frozen ECE",
+                        "After": "Platt ECE",
+                        "deployed_ECE": "Production ECE",
+                        "lower": "Lower 95%",
+                        "upper": "Upper 95%",
+                        "Brier_before": "Frozen Brier",
+                        "Brier_after": "Platt Brier",
+                    }
+                )
+                .replace({"risk": "Logistic", "baseline": "Recency"}),
                 hide_index=True,
                 use_container_width=True,
             )
