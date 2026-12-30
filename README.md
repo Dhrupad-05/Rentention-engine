@@ -4,7 +4,7 @@
 
 A retailer can afford to contact only a fraction of its customers. Who should get an offer? This project estimates the probability that each eligible customer will make no purchase in the next 90 days, then compares three ways to allocate a fixed contact budget.
 
-In the September 2011 backtest, all three policies contacted 255 customers at a cost of $3,825. Ranking by expected value produced **$5,049 in simulated net profit**. Ranking by churn probability alone lost $3,617.
+In the September 2011 backtest, all three policies contacted 256 customers at a cost of $3,840. Ranking by expected value produced **$5,096 in simulated net profit**. Ranking by churn probability alone lost $3,636.
 
 > These are historical simulations. The transaction records show who returned, but cannot tell us who would have returned because of an offer. The assumed save rate drives the estimated benefit.
 
@@ -39,10 +39,10 @@ We select customers before evaluating their outcomes. For each selected customer
 
 | Prediction date | Eligible | Contacts per policy | A · Recency | B · Risk | C · Value | C · ROI |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2010-12-01 | 2,979 | 297 | −$1,696 | −$2,622 | $25,241 | 567% |
-| 2011-03-01 | 3,154 | 315 | −$3,821 | −$4,155 | $8,045 | 170% |
-| 2011-06-01 | 2,366 | 236 | −$2,799 | −$3,116 | $7,628 | 215% |
-| 2011-09-01 | 2,558 | 255 | −$2,965 | −$3,617 | $5,049 | 132% |
+| 2010-12-01 | 2,982 | 298 | −$1,711 | −$2,706 | $25,450 | 569% |
+| 2011-03-01 | 3,155 | 315 | −$3,821 | −$4,225 | $8,070 | 171% |
+| 2011-06-01 | 2,372 | 237 | −$2,814 | −$3,131 | $7,415 | 209% |
+| 2011-09-01 | 2,562 | 256 | −$2,980 | −$3,636 | $5,096 | 133% |
 
 Value-based targeting earned a positive simulated return in all four windows. The December estimate was about five times the September estimate. A retailer planning a pilot should examine that range before budgeting against the holiday result.
 
@@ -82,7 +82,7 @@ The retained ledger contains 791,045 sales lines and 18,446 credits. Anonymous t
 ### 2. Reconstruct what was known on each prediction date
 
 - **Eligibility.** Require at least one qualifying purchase in the 180-day history, excluding the most recent 30 days. The delay allows time for credits to arrive. Customers whose only orders are newer than 30 days fall outside this analysis.
-- **Credits.** A C-prefixed invoice or negative quantity signals a cancellation or return. Within each period, suppress earlier purchase lines matching a credit by customer, product and price. The workbook lacks a reliable original-invoice reference, so this can remove too much when returns are partial or items repeat.
+- **Credits.** A C-prefixed invoice or negative quantity signals a cancellation or return. Allocate credit quantities against earlier sales at the same price for the same customer and item, newest first. Keep remaining units. Repeated purchases can still be misattributed.
 - **Late cancellations.** A credit posted after scoring cannot retroactively change a feature. The 30-day delay reduces exposure but cannot exclude every order that will eventually be cancelled. Recent posted cash flows still inform the separate 90-day spend estimate.
 - **Customer identity.** Keep one row per ID at each cutoff. Use the latest qualifying country and count distinct countries so cross-border shoppers remain one customer.
 - **Churn.** Label a customer as churned if no qualifying purchase occurs from the cutoff up to, but excluding, day 90. This measures inactivity over a fixed period. A shopper may return later.
@@ -95,22 +95,22 @@ The baseline estimates churn rates in 15-day recency bands, smoothing sparse gro
 
 | Cutoff | Observed churn | AP | ROC AUC | Brier score |
 | --- | ---: | ---: | ---: | ---: |
-| Dec 2010 | 59.9% | .706 → .776 | .635 → .734 | .268 → .237 |
-| Mar 2011 | 57.0% | .686 → .755 | .676 → .741 | .226 → .221 |
-| Jun 2011 | 48.4% | .605 → .673 | .651 → .742 | .234 → .203 |
-| Sep 2011 | 38.4% | .522 → .584 | .661 → .729 | .233 → .210 |
+| Dec 2010 | 2,982 | 59.9% | .706 → .775 | .636 → .734 | .268 → .237 |
+| Mar 2011 | 3,155 | 57.0% | .685 → .753 | .675 → .740 | .226 → .221 |
+| Jun 2011 | 2,372 | 48.4% | .605 → .672 | .652 → .741 | .233 → .204 |
+| Sep 2011 | 2,562 | 38.3% | .520 → .582 | .659 → .729 | .234 → .210 |
 
 Each cell shows **baseline → logistic regression**. Higher average precision (AP, the precision-recall summary) and ROC AUC indicate better ranking. Lower Brier scores indicate smaller probability errors. The dashboard includes reliability plots for both models.
 
-Logistic regression improved all three metrics in every window. An exploratory random forest also trailed logistic regression on both ranking metrics in every window. The [notebook](Experimentation.ipynb) includes that comparison so readers can reproduce it.
+Logistic regression improved all three metrics in every window. The earlier forest benchmark used the original ledger and has not been rerun here. The [notebook](Experimentation.ipynb) includes that comparison so readers can reproduce it.
 
 ### 4. Check where the recommendation could fail
 
 | Question | Method and finding |
 | --- | --- |
 | Can we trust the probabilities? | [Platt scaling](artifacts/calibration.csv) used an earlier validation cohort. Ten-bin expected calibration error improved in two windows and worsened in two. The dashboard keeps the original logistic scores. |
-| Does performance vary by customer type? | [Segment audits](artifacts/segments.csv) compare single and repeat buyers, UK and international customers, and retail and high-volume buyers. In September, 53.5% of single buyers churned versus 23.2% of repeat buyers. The high-volume group contained just 23 customers. |
-| How sensitive is profit to the customer sample? | [1,000 paired bootstrap resamples](artifacts/intervals.csv) gave a September 95% interval of $2,498–$7,733 for Policy C. The selected lists stay fixed. The interval excludes uncertainty about offer effectiveness and model retraining. |
+| Does performance vary by customer type? | [Segment audits](artifacts/segments.csv) compare single and repeat buyers, UK and international customers, and retail and high-volume buyers. In September, 53.5% of single buyers churned versus 23.2% of repeat buyers. The high-volume group contained just 24 customers. |
+| How sensitive is profit to the customer sample? | [1,000 paired bootstrap resamples](artifacts/intervals.csv) gave a September 95% interval of $2,644–$7,737 for Policy C. The selected lists stay fixed. The interval excludes uncertainty about offer effectiveness and model retraining. |
 | Will holiday performance repeat? | Only one Q4 test window is available. Its training history had no variation in the Q4 indicator, so the first December forecast could not learn a holiday effect from that feature. |
 
 **Recommended next experiment.** Randomly withhold offers from a subset of eligible high-value customers. Compare 90-day gross margin after contact costs between offered and withheld groups. This would measure the incremental effect of the campaign and help replace the assumed save rate.

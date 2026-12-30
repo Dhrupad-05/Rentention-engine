@@ -41,9 +41,9 @@ def dashboard(scores):
         use_container_width=True,
     )
     st.subheader("Customer decision")
-    customer = st.selectbox(
-        "Search by customer ID", d.index, index=int(d.value.argmax())
-    )
+    if st.session_state.get("customer_id") not in d.index:
+        st.session_state["customer_id"] = int(d.value.idxmax())
+    customer = st.selectbox("Search by customer ID", d.index, key="customer_id")
     row = d.loc[customer]
     a, b, c = st.columns(3)
     a.metric("Churn probability", f"{row.risk:.1%}")

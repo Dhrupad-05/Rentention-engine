@@ -3,7 +3,8 @@
 import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
-from src.pipeline import fit, metrics
+from src.pipeline import FEATURES, metrics, check_windows
+from src.diagnostics import calibration_bins, drift_report
 from src.policies import compare
 
 
@@ -34,6 +35,11 @@ def intervals(x, draws=1000):
 def analyze():
     history = pd.read_csv("data/processed/snapshots.csv")
     scores = pd.read_parquet("artifacts/scores.parquet")
+    frozen = pd.read_csv("data/processed/frozen.csv")
+    bins = []
+    drift_report(history, FEATURES + ["spend"]).to_csv(
+        "artifacts/drift.csv", index=False
+    )
     groups = []
     ci = []
     calibration = []
@@ -41,12 +47,32 @@ def analyze():
     for w, x in scores.groupby("window"):
         prior = history[history.window < w]
         v = prior.window.max()
-        train = prior[prior.window < v]
-        val = fit(train, prior[prior.window == v])
-        held = fit(train, x)
+        check_windows([v], pd.Timestamp(w))
+        val = frozen[(frozen.validation == v) & (frozen.window == v)]
+        held = (
+            frozen[(frozen.validation == v) & (frozen.window == w)]
+            .set_index("id")
+            .loc[x.id]
+        )
+        if not np.array_equal(held.churn, x.churn):
+            raise ValueError("Rebuild snapshots and scores together")
         platt = LogisticRegression().fit(logit(val.risk), val.churn)
         p = platt.predict_proba(logit(held.risk))[:, 1]
-        calibration.append([w, v, ece(x.churn, held.risk), ece(x.churn, p)])
+        calibration.append(
+            [
+                w,
+                v,
+                ece(x.churn, held.risk),
+                ece(x.churn, p),
+                ece(x.churn, x.risk),
+                x.churn.mean(),
+                x.risk.mean(),
+                np.mean((x.churn.to_numpy() - held.risk.to_numpy()) ** 2),
+                np.mean((x.churn.to_numpy() - p) ** 2),
+            ]
+        )
+        for name, probs in [("deployed", x.risk), ("frozen", held.risk), ("platt", p)]:
+            bins.append(calibration_bins(w, name, x.churn, probs))
         for name in ["baseline", "risk"]:
             perf.append([w, name, len(x), x.churn.mean(), *metrics(x.churn, x[name])])
         ci.append(intervals(x).assign(window=w))
@@ -79,7 +105,18 @@ def analyze():
         (
             "calibration",
             pd.DataFrame(
-                calibration, columns=["window", "validation", "Before", "After"]
+                calibration,
+                columns=[
+                    "window",
+                    "validation",
+                    "Before",
+                    "After",
+                    "deployed_ECE",
+                    "observed",
+                    "predicted",
+                    "Brier_before",
+                    "Brier_after",
+                ],
             ),
         ),
         (
@@ -90,6 +127,7 @@ def analyze():
             ),
         ),
         ("intervals", pd.concat(ci)),
+        ("reliability", pd.concat(bins)),
     ]:
         table.to_csv(f"artifacts/{name}.csv", index=False, float_format="%.6f")
 
